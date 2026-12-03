@@ -250,8 +250,9 @@ async function fetchYouTubeCaptions(lang) {
   }
 
   // 4) 그래도 안 되면 유튜브의 "스크립트" 패널을 직접 열어 읽는다
+  //    2026-12 무렵 패널이 ytd-transcript-segment-renderer → transcript-segment-view-model 로 바뀌어 둘 다 지원한다
   if (!segments.length) {
-    const rows = () => document.querySelectorAll('ytd-transcript-segment-renderer');
+    const rows = () => document.querySelectorAll('transcript-segment-view-model, ytd-transcript-segment-renderer');
     if (!rows().length) {
       document.querySelector('ytd-text-inline-expander #expand, #description-inline-expander #expand')?.click();
       await sleep(400);
@@ -265,11 +266,24 @@ async function fetchYouTubeCaptions(lang) {
         for (let i = 0; i < 40 && !rows().length; i++) await sleep(250);
       }
     }
-    const toSec = (t) => t.trim().split(':').reduce((n, p) => n * 60 + Number(p), 0);
+    const toSec = (t) => {
+      const m = (t || '').match(/\d+(?::\d+)+/);
+      return m ? m[0].split(':').reduce((n, p) => n * 60 + Number(p), 0) : NaN;
+    };
+    const textOf = (r) => {
+      const el =
+        r.querySelector('.segment-text') ||
+        r.querySelector('.ytAttributedStringHost') ||
+        [...r.children].filter((c) => !/Timestamp/i.test(c.className)).at(-1);
+      return (el?.textContent || '').replace(/\s+/g, ' ').trim();
+    };
     const list = [...rows()]
       .map((r) => ({
-        start: toSec(r.querySelector('.segment-timestamp')?.textContent || ''),
-        text: (r.querySelector('.segment-text')?.textContent || '').replace(/\s+/g, ' ').trim(),
+        start: toSec(
+          r.querySelector('.segment-timestamp, .ytwTranscriptSegmentViewModelTimestamp')?.textContent ||
+            r.firstElementChild?.textContent
+        ),
+        text: textOf(r),
       }))
       .filter((s) => s.text && Number.isFinite(s.start));
     segments = list.map((s, i) => ({ ...s, end: list[i + 1]?.start ?? s.start + 5 }));
